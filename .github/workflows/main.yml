@@ -1,0 +1,70 @@
+name: Livro de Ponto Android V06
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Preparar e testar
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          node teste.cjs
+
+      - name: Gerar APK
+        env:
+          CHAVE: ${{ secrets.PONTO_KEYSTORE }}
+          PONTO_PASSWORD: ${{ secrets.PONTO_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          if [[ -n "$CHAVE" && -n "$PONTO_PASSWORD" ]]; then
+
+            export PONTO_STORE="$RUNNER_TEMP/ponto.jks"
+
+            printf '%s' "$CHAVE" | base64 -d > "$PONTO_STORE"
+
+            gradle --no-daemon :app:assembleRelease
+
+            cp app/build/outputs/apk/release/app-release.apk LivroPonto-V06.apk
+
+          elif [[ -z "$CHAVE" && -z "$PONTO_PASSWORD" ]]; then
+
+            gradle --no-daemon :app:assembleDebug
+
+            cp app/build/outputs/apk/debug/app-debug.apk LivroPonto-V06-teste.apk
+
+          else
+
+            echo "Configure os dois segredos de assinatura."
+            exit 1
+
+          fi
+
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify LivroPonto*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LivroPonto-Android-V06
+          path: LivroPonto*.apk
+          if-no-files-found: error
